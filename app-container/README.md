@@ -1,7 +1,7 @@
 # Paquete de despliegue — ML Multivariate
 
 Esta carpeta contiene todo lo necesario para levantar la aplicación completa
-(backend, frontend y base de datos) con un solo comando, usando Docker. Solo
+(backend, frontend y base de datos) con un solo comando, usando Podman. Solo
 incluye los **ejecutables ya compilados** (jar de Spring Boot, build estático
 de Angular y scripts SQL) — no el código fuente ni las herramientas de build
 (Maven/Node) son necesarias en la máquina destino.
@@ -28,15 +28,19 @@ app-container/
 
 ## Requisitos
 
-- Docker Desktop (incluye Docker Compose) instalado en la máquina. Nada más:
+- Podman y un proveedor de compose (`podman-compose` o `docker-compose`) instalados en la máquina. Nada más:
   no se requiere Java, Node ni PostgreSQL instalados localmente.
+
+> **¿Usas Docker en lugar de Podman?** Todos los comandos de este README
+> funcionan igual: solo cambia la palabra `podman` por `docker`
+> (por ejemplo, `docker compose up --build`).
 
 ## Uso
 
 Desde esta carpeta (`app-container/`):
 
 ```bash
-docker compose up --build
+podman compose up --build
 ```
 
 Esto construye las imágenes de backend y frontend a partir de los ejecutables
@@ -51,13 +55,13 @@ Una vez arriba:
 Para detener todo (conserva los datos de la base de datos):
 
 ```bash
-docker compose down
+podman compose down
 ```
 
 Para volver a encenderlo después, ya sin reconstruir (arranque rápido):
 
 ```bash
-docker compose up -d
+podman compose up -d
 ```
 
 `-d` lo corre en segundo plano; si se omite, se queda mostrando los logs en
@@ -68,20 +72,22 @@ abajo).
 Para detener y borrar también los datos de la base de datos (reinicio limpio):
 
 ```bash
-docker compose down -v
+podman compose down -v
 ```
 
 ## Nota sobre `.env`
 
-El archivo `.env` está incluido con valores por defecto, pero el `.gitignore`
-del repositorio ignora cualquier archivo `.env` (por buena práctica, ya que
-normalmente ahí van credenciales). Esto significa que **no viajará al
-clonar el repositorio**. No es un problema: `docker-compose.yml` ya trae los
-mismos valores como valores por defecto (`ml_multivariate_db` / `postgres` /
-`12345`, puertos `8080` y `4200`), así que `docker compose up --build`
-funciona igual sin necesidad de ese archivo. Si se quiere personalizar algo,
-basta con crear un `.env` en esta carpeta con las variables que se deseen
-sobreescribir.
+El archivo `.env` está versionado e incluye los valores por defecto
+(`ml_multivariate_db` / `postgres` / `12345`, puertos `5432`, `8080` y `4200`).
+Son credenciales de uso local, sin valor fuera de esta máquina. Además,
+`docker-compose.yml` trae esos mismos valores como predeterminados, así que
+`podman compose up --build` funciona igual aunque se borre el archivo. Para
+personalizar algo, basta con editar `.env`.
+
+Todos los puertos se publican solo en `127.0.0.1`: la aplicación y la base de
+datos son accesibles únicamente desde la propia máquina. Si el puerto `5432`
+ya está ocupado (por ejemplo, por un PostgreSQL local), cambia `DB_PORT` en
+`.env` y ajusta la cadena `DSN` al inicio de `run_experiments.py`.
 
 ## Notas importantes
 
@@ -95,6 +101,6 @@ sobreescribir.
   usa por defecto (usuario `postgres`, contraseña `12345`, base de datos
   `ml_multivariate_db`); si se cambian, el backend no podrá conectarse salvo
   que también se actualicen sus variables de entorno en `docker-compose.yml`.
-- **Persistencia:** los datos de PostgreSQL se guardan en un volumen Docker
-  (`db_data`), por lo que sobreviven a reinicios (`docker compose restart` /
-  `docker compose up` posteriores) mientras no se use `down -v`.
+- **Persistencia:** los datos de PostgreSQL se guardan en un volumen
+  (`db_data`), por lo que sobreviven a reinicios (`podman compose restart` /
+  `podman compose up` posteriores) mientras no se use `down -v`.

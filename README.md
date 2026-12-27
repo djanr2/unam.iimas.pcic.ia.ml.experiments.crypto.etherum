@@ -2,6 +2,29 @@
 
 Datos y configuración de los experimentos de la tesis *Evolutionary Algorithm for Polynomial Model Optimization Applied to Multivariate Analysis of Digital Assets*. Cada carpeta numerada corresponde a un dataset. Sobre cada uno, el algoritmo híbrido FAA + EGA obtiene polinomios que estiman el precio de cierre diario de Ethereum (`ETH.close`).
 
+## Cómo empezar
+
+Necesitas [Podman](https://podman.io/docs/installation) y un proveedor de compose (`podman-compose` o `docker-compose`). Para ejecutar los experimentos con Python (opción 2) también necesitas Python 3.10 o superior.
+
+> **¿Usas Docker en lugar de Podman?** Todos los comandos de este README funcionan igual: solo cambia la palabra `podman` por `docker` (por ejemplo, `docker compose up -d --build` y `docker exec ml-experiments-db …`).
+
+| Quiero… | Qué hacer |
+|---|---|
+| **1. Ver los resultados de la tesis sin ejecutar nada** | Levanta la aplicación y carga el dump: sección [Cargar los resultados originales de la tesis](#cargar-los-resultados-originales-de-la-tesis-dump) |
+| **2. Repetir los experimentos** | Levanta la aplicación (ver abajo), registra el dataset de una carpeta en la interfaz y lanza sus corridas con `run_experiments.py` (ver [Ejecutar las corridas](#ejecutar-las-corridas)) |
+| **3. Usar la aplicación con mis propios datos** | Levanta la aplicación (ver abajo) y abre http://localhost:4200 |
+
+Para levantar la aplicación (backend, frontend y base de datos):
+
+```bash
+cd app-container
+podman compose up -d --build
+```
+
+Queda disponible en http://localhost:4200 (frontend), http://localhost:8080 (API) y `localhost:5432` (PostgreSQL). Todos los puertos son accesibles solo desde tu máquina. Para apagarla: `podman compose down`. Más detalles en [`app-container/README.md`](app-container/README.md).
+
+El código fuente del backend y del frontend está en los repositorios [backend-ml-multivariate](https://github.com/djanr2/backend-ml-multivariate) y [frontend-ml-multivariate](https://github.com/djanr2/frontend-ml-multivariate). Los ejecutables de `app-container/` se compilaron a partir de ellos.
+
 ## Datos comunes a todas las carpetas
 
 - **Fuente:** velas diarias de ETH, BTC, XRP, LTC y SOL, del 31 dic 2025 al 1 sep 2026.
@@ -87,6 +110,101 @@ Todas las carpetas usan la **misma lista de combinaciones de hiperparámetros y 
 | `seedEga`, `seedFaa` | Enteros distintos por corrida, en ±2^47 |
 
 Las combinaciones se generaron por muestreo Latin Hypercube con semilla maestra fija, por lo que son reproducibles.
+
+## Ejecutar las corridas
+
+Con la aplicación levantada (ver [Cómo empezar](#cómo-empezar)):
+
+1. Abre http://localhost:4200 y registra el dataset de la carpeta (el archivo `[NN] … .csv`). Anota el `idDataset` que le asigna la aplicación.
+2. En `experimentos-parametros.xlsx` de esa carpeta, sustituye la columna `idDataset` por ese id. Deja vacías `idTest`, `RMS_train` y `RMS_val`: se generan de nuevo.
+3. Instala las dependencias de Python, preferiblemente en un entorno virtual:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # en Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+4. Cierra el Excel y lanza las corridas desde la carpeta del dataset:
+
+```bash
+cd "01 BTC-XRP-ETH"
+python run_experiments.py Sweep_100 10
+```
+
+El primer argumento es la hoja del Excel y el segundo, el tamaño del lote. El script se conecta a la API en `localhost:8080` y a PostgreSQL en `localhost:5432` (ambos definidos al inicio del script), y puede reanudarse si se interrumpe. Cada corrida tarda un tiempo apreciable y el backend ejecuta 4 a la vez, por lo que las 100 corridas de un dataset pueden llevar horas.
+
+## Cargar los resultados originales de la tesis (dump)
+
+La carpeta `dumps/` contiene un respaldo de PostgreSQL con **todos los experimentos de la tesis ya ejecutados** (`ml_multivariate_db_2026-12-26.dump`, 4.3 MB): datasets, 1140 corridas, individuos, términos, pronósticos y tuplas. Cargarlo permite consultar y graficar los resultados en la aplicación sin volver a ejecutar las corridas.
+
+**Requisito:** Podman con compose. Ejecuta todo desde la carpeta `app-container/`.
+
+**1. Levanta una base de datos vacía.** Si ya habías usado la aplicación y tienes datos propios, bórralos primero (`podman compose down -v` elimina el volumen de la base). El dump solo se puede cargar en tablas vacías.
+
+```bash
+cd app-container
+podman compose up -d --build
+```
+
+Espera unos segundos a que el contenedor `db` esté listo. Al arrancar por primera vez crea el esquema automáticamente.
+
+**2. Agrega temporalmente tres columnas.** El dump se generó con una versión anterior del esquema, cuya tabla `test` tenía las columnas `hash`, `minmax_error` y `rms_error` (todas vacías, `NULL`). Se agregan para poder restaurar y se quitan al final:
+
+```bash
+podman exec ml-experiments-db psql -U postgres -d ml_multivariate_db -c \
+  "ALTER TABLE test ADD COLUMN hash bytea, ADD COLUMN minmax_error numeric(20,9), ADD COLUMN rms_error numeric(20,9);"
+```
+
+**3. Restaura los datos.**
+
+```bash
+podman cp ../dumps/ml_multivariate_db_2026-12-26.dump ml-experiments-db:/tmp/dump.dump
+podman exec ml-experiments-db pg_restore -U postgres -d ml_multivariate_db \
+  --data-only --disable-triggers --exit-on-error /tmp/dump.dump
+podman exec ml-experiments-db rm /tmp/dump.dump
+```
+
+`--data-only` conserva el esquema creado por la aplicación. También restaura los contadores de los identificadores (seriales), de modo que los experimentos nuevos continúan la numeración sin chocar con los originales.
+
+**4. Quita las columnas temporales.**
+
+```bash
+podman exec ml-experiments-db psql -U postgres -d ml_multivariate_db -c \
+  "ALTER TABLE test DROP COLUMN hash, DROP COLUMN minmax_error, DROP COLUMN rms_error;"
+```
+
+**5. Verifica.** Los conteos deben coincidir con `dumps/conteos_windows.txt`:
+
+```bash
+podman exec ml-experiments-db psql -U postgres -d ml_multivariate_db -c \
+  "SELECT 'dataset' t, count(*) FROM dataset UNION ALL SELECT 'dataset_record', count(*) FROM dataset_record
+   UNION ALL SELECT 'test', count(*) FROM test UNION ALL SELECT 'ppmz', count(*) FROM ppmz
+   UNION ALL SELECT 'individual', count(*) FROM individual UNION ALL SELECT 'term', count(*) FROM term
+   UNION ALL SELECT 'forecast', count(*) FROM forecast UNION ALL SELECT 'tuple', count(*) FROM tuple;"
+```
+
+| Tabla | Filas |
+|---|---|
+| `dataset` | 17 |
+| `dataset_record` | 3604 |
+| `test` | 1140 |
+| `ppmz` | 1140 |
+| `individual` | 2280 |
+| `term` | 20256 |
+| `forecast` | 527 |
+| `tuple` | 241680 |
+
+Para comprobar los seriales, el `last_value` de cada secuencia debe ser igual al id máximo de su tabla (por ejemplo, `test_id_test_seq` = 2863):
+
+```bash
+podman exec ml-experiments-db psql -U postgres -d ml_multivariate_db -c \
+  "SELECT (SELECT max(id_test) FROM test) AS max_id_test, last_value, is_called FROM test_id_test_seq;"
+```
+
+> No pruebes los seriales insertando filas, ni siquiera dentro de una transacción que luego revises: `nextval` no se revierte y dejaría huecos en la numeración.
+
+Después abre http://localhost:4200 y los experimentos aparecerán en la aplicación.
 
 ## Notas
 

@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:15-alpine
+    container_name: ml-experiments-db
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ml_multivariate_db}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -8,6 +9,9 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./database/01_init_schema.sql:/docker-entrypoint-initdb.d/01_init_schema.sql:ro
+    # Solo accesible desde esta máquina; lo usan los scripts run_experiments.py
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ml_multivariate_db}"]
       interval: 5s
@@ -26,7 +30,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
 
   frontend:
     build:
@@ -35,7 +39,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "${FRONTEND_PORT:-4200}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-4200}:80"
 
 volumes:
   db_data:
