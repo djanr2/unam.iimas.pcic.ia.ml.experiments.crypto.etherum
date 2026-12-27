@@ -52,22 +52,37 @@ podman compose version
 python3 --version
 ```
 
-#### Solo en WSL2: el bus de usuario
+#### Si aparece el error `Failed to connect to bus` (WSL2)
 
-En WSL2, WSLg monta un sistema de archivos sobre `/run/user/<uid>` que puede ocultar el socket del bus de usuario de systemd (`/run/user/<uid>/bus`). Entonces `podman compose up` falla con `aardvark-dns failed to start: Failed to connect to bus`. Compruébalo así:
+**El problema.** Al ejecutar `podman compose up`, en WSL2 puede aparecer un error como este:
+
+```
+Error: netavark: error while applying dns entries: IO error: aardvark-dns failed to start: Failed to connect to bus: No such file or directory
+Error: unable to start container ...
+```
+
+Las imágenes se construyen bien, pero los contenedores no arrancan. La causa es que Podman necesita el *bus de usuario* de systemd (el socket `/run/user/<uid>/bus`) para crear la red por la que se comunican los contenedores. En WSL2, WSLg monta su propio sistema de archivos sobre `/run/user/<uid>` y puede dejar oculto ese socket, aunque systemd esté activo y `dbus-user-session` esté instalado. Es un comportamiento de WSL2, no un error de este proyecto.
+
+**Cómo comprobarlo.** Si el socket no existe, el problema es este:
 
 ```bash
 ls -l /run/user/$(id -u)/bus
+# ls: cannot access '/run/user/1000/bus': No such file or directory
 ```
 
-Si responde `No such file or directory`, reinicia el gestor de usuario de systemd y vuelve a comprobar (debe aparecer el socket `srw-rw-rw- … bus`):
+**La solución.** Reinicia el gestor de usuario de systemd para que vuelva a crear el socket. Ejecútalo en una terminal normal de Ubuntu, porque pide tu contraseña de `sudo`:
 
 ```bash
 sudo systemctl restart user@$(id -u).service
 ls -l /run/user/$(id -u)/bus
 ```
 
-Esto hay que repetirlo **cada vez que WSL se reinicia** (por ejemplo, tras `wsl --shutdown` o reiniciar Windows), antes del primer `podman compose up`. No lo ejecutes si tienes abiertos programas que dependan del gestor de usuario, como `zellij`: los cierra.
+Ahora el segundo comando debe mostrar el socket (`srw-rw-rw- … /run/user/1000/bus`). Vuelve a ejecutar `podman compose up -d --build` y los tres servicios arrancarán.
+
+Notas:
+- Probado en WSL 2.5.9 con Ubuntu 24.04 (una versión reciente de WSL); allí esta solución funcionó. Es probable que quien se tope con el error en una instalación nueva de WSL2 lo resuelva igual.
+- El problema puede reaparecer después de reiniciar WSL (`wsl --shutdown`) o Windows. Si vuelve a salir el error, repite la solución antes de `podman compose up`.
+- Al reiniciar el gestor de usuario pueden cerrarse los programas que dependan de él (por ejemplo, `zellij`). Guarda tu trabajo antes.
 
 Las imágenes del proyecto usan nombres completos (`docker.io/library/...`), por lo que no necesitas configurar registros en Podman.
 
