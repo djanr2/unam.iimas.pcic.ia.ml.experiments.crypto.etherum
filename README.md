@@ -96,7 +96,7 @@ cd unam.iimas.pcic.ia.ml.experiments.crypto.etherum
 ## Cómo empezar
 
 
-> **¿Usas Docker en lugar de Podman?** Todos los comandos de este README funcionan igual: solo cambia la palabra `podman` por `docker` (por ejemplo, `docker compose up -d --build` y `docker exec ml-experiments-db …`).
+> **Motor de contenedores:** este README usa **Podman**, con el que se validaron las instrucciones. **Docker** es una opción alternativa: reemplaza la palabra `podman` por `docker` en los comandos (por ejemplo, `docker compose up -d --build` y `docker exec ml-experiments-db …`).
 
 | Quiero… | Qué hacer |
 |---|---|

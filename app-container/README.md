@@ -31,8 +31,9 @@ app-container/
 - Podman y un proveedor de compose (`podman-compose` o `docker-compose`) instalados en la máquina. Nada más:
   no se requiere Java, Node ni PostgreSQL instalados localmente.
 
-> **¿Usas Docker en lugar de Podman?** Todos los comandos de este README
-> funcionan igual: solo cambia la palabra `podman` por `docker`
+> **Motor de contenedores:** este README usa **Podman**, con el que se
+> validaron las instrucciones. **Docker** es una opción alternativa:
+> reemplaza la palabra `podman` por `docker` en los comandos
 > (por ejemplo, `docker compose up --build`).
 
 ## Uso
