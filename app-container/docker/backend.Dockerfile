@@ -1,4 +1,4 @@
-FROM eclipse-temurin:19-jdk-alpine
+FROM docker.io/library/eclipse-temurin:19-jdk-alpine
 
 WORKDIR /app
 COPY backend/backend-ml-multivariate.jar app.jar

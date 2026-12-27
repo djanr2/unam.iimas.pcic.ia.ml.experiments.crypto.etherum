@@ -2,9 +2,84 @@
 
 Datos y configuración de los experimentos de la tesis *Evolutionary Algorithm for Polynomial Model Optimization Applied to Multivariate Analysis of Digital Assets*. Cada carpeta numerada corresponde a un dataset. Sobre cada uno, el algoritmo híbrido FAA + EGA obtiene polinomios que estiman el precio de cierre diario de Ethereum (`ETH.close`).
 
+## Dependencias
+
+Antes de empezar, instala lo siguiente. Los comandos de instalación son para Ubuntu (o Ubuntu en WSL2); en otras distribuciones usa el gestor de paquetes equivalente.
+
+| Dependencia | Para qué | Versión probada | Obligatoria |
+|---|---|---|---|
+| **Windows con WSL2** (solo si usas Windows) | Entorno Linux donde corre Podman | WSL 2.5, Ubuntu 24.04 | Solo en Windows |
+| **systemd activo en WSL2** | Podman lo necesita para la red entre contenedores | — | Solo en Windows |
+| **Podman** | Ejecuta la aplicación y la base de datos en contenedores | 5.4 | Sí |
+| **podman-compose** (o `docker-compose`) | Levanta los tres servicios con un comando | 1.3 | Sí |
+| **dbus-user-session** | Bus de usuario de systemd, requerido por la red de Podman | — | Solo en Linux/WSL |
+| **Python 3** con `venv` y `pip` | Ejecuta `run_experiments.py` | 3.13 (se requiere 3.10 o superior) | Solo para repetir las corridas |
+| **Excel o LibreOffice** | Editar `experimentos-parametros.xlsx` | — | Solo para repetir las corridas |
+| **Git** | Clonar el repositorio | — | Sí |
+| **Conexión a internet** | La primera vez, descarga las imágenes de PostgreSQL, Nginx y Java (unos cientos de MB) | — | Sí |
+
+Los puertos `4200`, `8080` y `5432` deben estar libres en tu máquina (si `5432` está ocupado, ver [`app-container/README.md`](app-container/README.md)).
+
+### Instalación en Ubuntu / WSL2
+
+En Windows, abre PowerShell como administrador, instala WSL con Ubuntu y reinicia:
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+Dentro de Ubuntu, activa systemd. Edita `/etc/wsl.conf` para que contenga:
+
+```ini
+[boot]
+systemd=true
+```
+
+Luego, desde PowerShell, reinicia WSL con `wsl --shutdown` y vuelve a abrir Ubuntu. Comprueba que systemd quedó activo con `ps -p 1 -o comm=` (debe responder `systemd`).
+
+Instala las dependencias:
+
+```bash
+sudo apt update
+sudo apt install -y git podman podman-compose dbus-user-session python3 python3-venv python3-pip
+```
+
+Comprueba las versiones:
+
+```bash
+podman --version
+podman compose version
+python3 --version
+```
+
+#### Solo en WSL2: el bus de usuario
+
+En WSL2, WSLg monta un sistema de archivos sobre `/run/user/<uid>` que puede ocultar el socket del bus de usuario de systemd (`/run/user/<uid>/bus`). Entonces `podman compose up` falla con `aardvark-dns failed to start: Failed to connect to bus`. Compruébalo así:
+
+```bash
+ls -l /run/user/$(id -u)/bus
+```
+
+Si responde `No such file or directory`, reinicia el gestor de usuario de systemd y vuelve a comprobar (debe aparecer el socket `srw-rw-rw- … bus`):
+
+```bash
+sudo systemctl restart user@$(id -u).service
+ls -l /run/user/$(id -u)/bus
+```
+
+Esto hay que repetirlo **cada vez que WSL se reinicia** (por ejemplo, tras `wsl --shutdown` o reiniciar Windows), antes del primer `podman compose up`. No lo ejecutes si tienes abiertos programas que dependan del gestor de usuario, como `zellij`: los cierra.
+
+Las imágenes del proyecto usan nombres completos (`docker.io/library/...`), por lo que no necesitas configurar registros en Podman.
+
+Clona el repositorio:
+
+```bash
+git clone https://github.com/djanr2/unam.iimas.pcic.ia.ml.experiments.crypto.etherum.git
+cd unam.iimas.pcic.ia.ml.experiments.crypto.etherum
+```
+
 ## Cómo empezar
 
-Necesitas [Podman](https://podman.io/docs/installation) y un proveedor de compose (`podman-compose` o `docker-compose`). Para ejecutar los experimentos con Python (opción 2) también necesitas Python 3.10 o superior.
 
 > **¿Usas Docker en lugar de Podman?** Todos los comandos de este README funcionan igual: solo cambia la palabra `podman` por `docker` (por ejemplo, `docker compose up -d --build` y `docker exec ml-experiments-db …`).
 
@@ -120,7 +195,7 @@ Con la aplicación levantada (ver [Cómo empezar](#cómo-empezar)):
 3. Instala las dependencias de Python, preferiblemente en un entorno virtual:
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate        # en Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
@@ -129,7 +204,7 @@ pip install -r requirements.txt
 
 ```bash
 cd "01 BTC-XRP-ETH"
-python run_experiments.py Sweep_100 10
+python3 run_experiments.py Sweep_100 10
 ```
 
 El primer argumento es la hoja del Excel y el segundo, el tamaño del lote. El script se conecta a la API en `localhost:8080` y a PostgreSQL en `localhost:5432` (ambos definidos al inicio del script), y puede reanudarse si se interrumpe. Cada corrida tarda un tiempo apreciable y el backend ejecuta 4 a la vez, por lo que las 100 corridas de un dataset pueden llevar horas.
@@ -147,7 +222,11 @@ cd app-container
 podman compose up -d --build
 ```
 
-Espera unos segundos a que el contenedor `db` esté listo. Al arrancar por primera vez crea el esquema automáticamente.
+Al arrancar por primera vez, la base crea el esquema automáticamente. Espera a que esté lista antes de continuar (el comando termina cuando responde):
+
+```bash
+until podman exec ml-experiments-db pg_isready -h 127.0.0.1 -U postgres -d ml_multivariate_db -q; do sleep 2; done
+```
 
 **2. Agrega temporalmente tres columnas.** El dump se generó con una versión anterior del esquema, cuya tabla `test` tenía las columnas `hash`, `minmax_error` y `rms_error` (todas vacías, `NULL`). Se agregan para poder restaurar y se quitan al final:
 
@@ -205,6 +284,8 @@ podman exec ml-experiments-db psql -U postgres -d ml_multivariate_db -c \
 > No pruebes los seriales insertando filas, ni siquiera dentro de una transacción que luego revises: `nextval` no se revierte y dejaría huecos en la numeración.
 
 Después abre http://localhost:4200 y los experimentos aparecerán en la aplicación.
+
+Con el dump cargado, los `idDataset` e `idTest` de los `experimentos-parametros.xlsx` coinciden con los de la base (por ejemplo, el dataset `[01]` tiene `idDataset` 174 y sus 100 corridas tienen `idTest` 1724–1823), así que puedes cruzar cada fila del Excel con los resultados de la aplicación. Si en cambio quieres **repetir** las corridas, ve a [Ejecutar las corridas](#ejecutar-las-corridas): ahí debes registrar el dataset de nuevo y borrar `idTest`, `RMS_train` y `RMS_val`.
 
 ## Notas
 
